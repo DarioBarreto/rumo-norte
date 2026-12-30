@@ -3,7 +3,7 @@ import * as L from './logic.js';
 import { LEGACY, LEGACY_UNITS } from './legacy.js';
 
 const KEY = 'rumo-norte';
-const VERSION = 7;
+const VERSION = 8;
 let openLevel; // nível que você abriu por último
 let state = L.newState();
 let lang = 'en';
@@ -102,6 +102,7 @@ function home(tab = 'trail') {
 
   LEVELS.forEach((level) => {
     const units = all.filter((u) => u.level === level);
+    if (!units.length) return; // inglês não tem B2
     const box = el('details', { open: level === (openLevel ?? next.level) },
       el('summary', { textContent: `${level} · ${units.filter(isDone).length}/${units.length} unidades` }));
     box.ontoggle = () => { if (box.open) openLevel = level; };
