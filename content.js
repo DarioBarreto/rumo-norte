@@ -1,11 +1,18 @@
 import a from './a1a.js';
 import b from './a1b.js';
+import c from './a2a.js';
+import d from './a2b.js';
+
+export const LEVELS = ['A1', 'A2'];
+const all = [...a, ...b].map((u) => ({ ...u, level: 'A1' }))
+  .concat([...c, ...d].map((u) => ({ ...u, level: 'A2' })));
 
 const lines = (block) => block.split('\n').map((l) => l.split('|'));
 const course = (name, voice, col, key) => ({
   name, voice,
-  units: [...a, ...b].map((u) => ({
+  units: all.map((u) => ({
     id: u.id,
+    level: u.level,
     title: u.title,
     grammar: u.gram[key],
     items: lines(u.rows).map((r) => [r[col], r[2]]),

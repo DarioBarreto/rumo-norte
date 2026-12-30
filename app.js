@@ -1,9 +1,9 @@
-import { COURSES } from './content.js';
+import { COURSES, LEVELS } from './content.js';
 import * as L from './logic.js';
 import { LEGACY, LEGACY_UNITS } from './legacy.js';
 
 const KEY = 'rumo-norte';
-const VERSION = 4;
+const VERSION = 5;
 let state = L.newState();
 let lang = 'en';
 try {
@@ -90,14 +90,16 @@ function home(tab = 'trail') {
     el('progress', { max: L.GOAL, value: xp }),
   );
   if (due.length) root.append(button(`Revisar ${due.length} frase(s)`, () => lesson(refs().filter((r) => due.includes(r.id)).slice(0, 10)), 'primary'));
-  const units = COURSES[lang].units;
-  const complete = units.filter((u) => state.done[`${lang}:${u.id}`]).length;
-  root.append(el('h2', { textContent: `A1 · ${complete}/${units.length} unidades` }));
-  units.forEach((u, i) => {
-    const times = state.done[`${lang}:${u.id}`] || 0;
-    root.append(el('button', { type: 'button', className: 'unit', onclick: () => intro(u) },
-      el('b', { textContent: `${i + 1}. ${u.title}` }),
-      el('small', { textContent: times ? `${times} lição(ões) feita(s)` : 'Nova' })));
+  LEVELS.forEach((level) => {
+    const units = COURSES[lang].units.filter((u) => u.level === level);
+    const complete = units.filter((u) => state.done[`${lang}:${u.id}`]).length;
+    root.append(el('h2', { textContent: `${level} · ${complete}/${units.length} unidades` }));
+    units.forEach((u, i) => {
+      const times = state.done[`${lang}:${u.id}`] || 0;
+      root.append(el('button', { type: 'button', className: 'unit', onclick: () => intro(u) },
+        el('b', { textContent: `${i + 1}. ${u.title}` }),
+        el('small', { textContent: times ? `${times} lição(ões) feita(s)` : 'Nova' })));
+    });
   });
   root.append(el('small', { textContent: `Versão ${VERSION}` }));
 }
