@@ -4,7 +4,7 @@ import { LEGACY, LEGACY_UNITS } from './legacy.js';
 import { makeProfessor, professorUrl } from './professor.js';
 
 const KEY = 'rumo-norte';
-const VERSION = 12;
+const VERSION = 13;
 let openLevel; // nível que você abriu por último
 const PROFILES = KEY + '-perfis';
 let profiles = { list: [], current: null };
@@ -349,7 +349,7 @@ function lesson(list, unit) {
       save();
       speak(ex.text);
       root.append(el('div', { className: ok ? 'feedback ok' : 'feedback bad', role: 'status' },
-        el('p', { textContent: ok ? 'Certo!' : `Resposta: ${ex.answer}` }),
+        ...(ok ? [el('p', { textContent: 'Certo!' })] : correction(ex, answer)),
         player(ex.text, '🔊 Ouvir de novo'),
         button('Continuar', next, 'primary')));
     };
@@ -360,6 +360,21 @@ function lesson(list, unit) {
       el('h2', { textContent: titles[ex.type] }),
       body, check);
     if (ex.type === 'listen') speak(ex.text);
+  };
+
+  // forma correta, o que você respondeu e a explicação do professor
+  const correction = (ex, answer) => {
+    const typed = ex.type === 'build' || ex.type === 'write';
+    const right = typed
+      ? L.diffWords(answer, ex.answer).flatMap((w) => [w.ok ? w.word : el('mark', { textContent: w.word }), ' '])
+      : [ex.answer];
+    const unit = COURSES[lang].units.find((u) => u.items.some((i) => i[0] === ex.text));
+    return [
+      el('p', {}, el('b', { textContent: 'Correto: ' }), ...right),
+      el('p', { textContent: `Você respondeu: ${answer}` }),
+      ...(typed ? [] : [el('p', { textContent: `“${ex.text}” significa “${ex.answer}”.` })]),
+      ...(professorUrl() && unit ? [professor.mistake(unit, { text: answer, expected: ex.answer, phrase: ex.text })] : []),
+    ];
   };
 
   const finish = () => {

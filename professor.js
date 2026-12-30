@@ -161,6 +161,28 @@ export function makeProfessor({ el, button, screen, player, profile, lang }) {
     return { box, recorded: (recording) => { blob = recording; box.hidden = false; out.replaceChildren(); } };
   }
 
+  // explicação de um erro da lição: automática se a senha já foi digitada neste aparelho
+  function mistake(unit, extra) {
+    const field = passwordField();
+    const out = el('div', { role: 'status' });
+    const run = async () => {
+      send.hidden = true;
+      out.replaceChildren(el('p', { textContent: 'O professor está explicando…' }));
+      try {
+        out.replaceChildren(el('p', { className: 'text', textContent: await ask(field, unit, { mode: 'erro', ...extra }) }));
+      } catch (e) {
+        out.replaceChildren(el('p', { textContent: e.message }));
+        send.hidden = false;
+      }
+    };
+    const send = button('🧑‍🏫 Explicar meu erro', run);
+    const box = el('div', { className: 'body' }, field, send, out);
+    if (saved()) run();
+    else field.hidden = true;
+    send.addEventListener('click', () => { if (!saved()) field.hidden = false; }, { capture: true });
+    return box;
+  }
+
   function chat(unit, back) {
     const history = [];
     const field = passwordField();
@@ -213,5 +235,5 @@ export function makeProfessor({ el, button, screen, player, profile, lang }) {
     screen('Área dos responsáveis', back, field, open, list);
   }
 
-  return { correction, chat, history, pronunciation };
+  return { correction, chat, history, pronunciation, mistake };
 }

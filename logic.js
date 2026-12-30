@@ -90,3 +90,20 @@ export function addProfile(profiles, name, id = 'p' + Date.now().toString(36)) {
   const newId = profiles.list.length ? id : 'p1';
   return { list: [...profiles.list, { id: newId, name: clean }], current: newId };
 }
+
+// marca, na resposta correta, as palavras que o aluno acertou (maior sequência em comum)
+export function diffWords(answer, expected) {
+  const a = words(answer).map(normalize).filter(Boolean);
+  const b = words(expected);
+  const e = b.map(normalize);
+  const t = Array.from({ length: a.length + 1 }, () => Array(e.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = e.length - 1; j >= 0; j--) t[i][j] = a[i] === e[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  const out = [];
+  for (let i = 0, j = 0; j < e.length;) {
+    if (i < a.length && a[i] === e[j]) { out.push({ word: b[j], ok: true }); i++; j++; }
+    else if (i < a.length && t[i + 1][j] >= t[i][j + 1]) i++;
+    else out.push({ word: b[j++], ok: false });
+  }
+  return out;
+}
