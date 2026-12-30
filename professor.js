@@ -25,6 +25,50 @@ async function post(path, body) {
   return data;
 }
 
+// ditado no idioma da lição, sem trocar o teclado. Devolve null se o navegador não tiver
+function microphone({ el, button, input, note, locale }) {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) return null;
+  let active = null;
+  const talk = button('🎤 Falar', () => {
+    if (active) return active.stop();
+    window.speechSynthesis?.cancel(); // para o microfone não ouvir o professor
+    const before = input.value.trim();
+    const rec = new Recognition();
+    rec.lang = locale;
+    rec.interimResults = true;
+    rec.continuous = true;
+    rec.onresult = (e) => {
+      const said = [...e.results].map((r) => r[0].transcript.trim()).join(' ');
+      input.value = [before, said].filter(Boolean).join(' ');
+    };
+    rec.onerror = (e) => {
+      note.textContent = e.error === 'not-allowed' || e.error === 'service-not-allowed'
+        ? 'Sem acesso ao microfone. Libere nas configurações ou use o microfone do teclado.'
+        : 'Não entendi. Tente de novo ou use o microfone do teclado.';
+    };
+    rec.onend = () => { active = null; talk.textContent = '🎤 Falar'; };
+    try {
+      rec.start();
+    } catch {
+      note.textContent = 'O botão Falar não funcionou aqui. Use o microfone do teclado.';
+      return;
+    }
+    active = rec;
+    note.textContent = '';
+    talk.textContent = '⏹ Parar';
+  });
+  // ao sair da tela ou enviar, o que chegar depois é descartado
+  const cancel = () => {
+    if (!active) return;
+    active.onresult = active.onerror = null;
+    active.abort();
+    active = null;
+    talk.textContent = '🎤 Falar';
+  };
+  return { talk, cancel };
+}
+
 export function makeProfessor({ el, button, screen, player, profile, lang }) {
   const saved = () => { try { return localStorage.getItem(PASSWORD) || ''; } catch { return ''; } };
   const passwordField = () => {
@@ -90,13 +134,15 @@ export function makeProfessor({ el, button, screen, player, profile, lang }) {
       send.disabled = false;
     };
     const send = button('Enviar', () => {
+      mic?.cancel();
       const message = input.value.trim() || (history.length ? '' : 'Olá! Vamos começar.');
       if (message) turn(message);
     }, 'primary');
-    screen('Conversa com o professor', back,
-      el('small', { textContent: NOTICE }),
+    const mic = microphone({ el, button, input, note, locale: lang() === 'fr' ? 'fr-CA' : 'en-CA' });
+    screen('Conversa com o professor', () => { mic?.cancel(); back(); },
+      el('small', { textContent: mic ? `${NOTICE} No botão Falar, o navegador pode enviar o áudio à Apple ou ao Google para transcrever.` : NOTICE }),
       el('p', { textContent: `Tema: ${unit.title}. Toque em Enviar para o professor começar.` }),
-      field, log, input, send, note);
+      field, log, input, ...(mic ? [mic.talk] : []), send, note);
   }
 
   // os pais veem as conversas; a senha deles não fica guardada no aparelho
