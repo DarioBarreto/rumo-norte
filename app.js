@@ -3,7 +3,8 @@ import * as L from './logic.js';
 import { LEGACY, LEGACY_UNITS } from './legacy.js';
 
 const KEY = 'rumo-norte';
-const VERSION = 5;
+const VERSION = 7;
+let openLevel; // nível que você abriu por último
 let state = L.newState();
 let lang = 'en';
 try {
@@ -72,36 +73,49 @@ const refs = () => COURSES[lang].units.flatMap((u) => u.items.map((item) => ({ i
 function home(tab = 'trail') {
   hush();
   const due = L.dueIds(state, lang);
+  const xp = L.todayXp(state);
   root.replaceChildren(
     el('header', {},
-      el('img', { src: 'icon.svg', alt: '', width: 48, height: 48 }),
-      el('h1', { textContent: 'Rumo Norte' })),
+      el('img', { src: 'icon.svg', alt: '', width: 44, height: 44 }),
+      el('h1', { textContent: 'Destiny Maple' }),
+      el('span', { className: 'chip', textContent: `🔥 ${L.liveStreak(state)}`, title: 'Dias seguidos' })),
     el('nav', {},
-      ...Object.entries(COURSES).map(([id, c]) => button(c.name, () => { lang = id; save(); home(); }, tab === 'trail' && id === lang ? 'on' : '')),
+      ...Object.entries(COURSES).map(([id, c]) => button(c.name, () => { lang = id; openLevel = undefined; save(); home(); }, tab === 'trail' && id === lang ? 'on' : '')),
       button('Canadá', () => home('canada'), tab === 'canada' ? 'on' : '')),
   );
   if (tab === 'canada') return root.append(canada());
-  const xp = L.todayXp(state);
-  root.append(
-    el('section', { className: 'stats' },
-      el('span', { textContent: `🔥 ${L.liveStreak(state)} dia(s)` }),
-      el('span', { textContent: `⭐ ${state.xp} XP` }),
-      el('span', { textContent: `Meta: ${Math.min(xp, L.GOAL)}/${L.GOAL}` })),
-    el('progress', { max: L.GOAL, value: xp }),
-  );
+
+  const all = COURSES[lang].units;
+  const isDone = (u) => state.done[`${lang}:${u.id}`];
+  // a próxima unidade é a primeira ainda não feita
+  const next = all.find((u) => !isDone(u)) ?? all.at(-1);
+  const inLevel = all.filter((u) => u.level === next.level);
+  root.append(el('section', { className: 'hero' },
+    el('small', { textContent: `Continuar · ${next.level}` }),
+    el('h2', { textContent: next.title }),
+    el('progress', { max: inLevel.length, value: inLevel.filter(isDone).length, ariaLabel: `Progresso no nível ${next.level}` }),
+    button('Abrir unidade', () => { openLevel = next.level; intro(next); }, 'primary'),
+    el('div', { className: 'stats' },
+      el('span', { textContent: `${state.xp} XP` }),
+      el('span', { textContent: `Meta de hoje: ${Math.min(xp, L.GOAL)}/${L.GOAL}` }))));
   if (due.length) root.append(button(`Revisar ${due.length} frase(s)`, () => lesson(refs().filter((r) => due.includes(r.id)).slice(0, 10)), 'primary'));
+
   LEVELS.forEach((level) => {
-    const units = COURSES[lang].units.filter((u) => u.level === level);
-    const complete = units.filter((u) => state.done[`${lang}:${u.id}`]).length;
-    root.append(el('h2', { textContent: `${level} · ${complete}/${units.length} unidades` }));
+    const units = all.filter((u) => u.level === level);
+    const box = el('details', { open: level === (openLevel ?? next.level) },
+      el('summary', { textContent: `${level} · ${units.filter(isDone).length}/${units.length} unidades` }));
+    box.ontoggle = () => { if (box.open) openLevel = level; };
     units.forEach((u, i) => {
-      const times = state.done[`${lang}:${u.id}`] || 0;
-      root.append(el('button', { type: 'button', className: 'unit', onclick: () => intro(u) },
-        el('b', { textContent: `${i + 1}. ${u.title}` }),
-        el('small', { textContent: times ? `${times} lição(ões) feita(s)` : 'Nova' })));
+      const times = isDone(u) || 0;
+      box.append(el('button', { type: 'button', className: times ? 'unit row done' : 'unit row', onclick: () => { openLevel = level; intro(u); } },
+        el('span', { className: 'badge', textContent: times ? '✓' : String(i + 1) }),
+        el('span', { className: 'label' },
+          el('b', { textContent: u.title }),
+          el('small', { textContent: times ? `${times} lição(ões) feita(s)` : 'Nova' }))));
     });
+    root.append(box);
   });
-  root.append(el('small', { textContent: `Versão ${VERSION}` }));
+  root.append(el('small', { className: 'version', textContent: `Versão ${VERSION}` }));
 }
 
 function canada() {
@@ -131,6 +145,8 @@ function intro(unit) {
       el('p', { textContent: 'Toque em cada fala para ouvir.' }), ...unit.talk.map(phrase))),
     button('📖 Leitura', () => reading(unit, back)),
     button('🎙 Treinar a fala', () => speaking(unit, back)),
+    ...(unit.listen ? [button('🎧 Compreensão oral', () => listening(unit, back))] : []),
+    ...(unit.write ? [button('✍️ Redação', () => writing(unit, back))] : []),
     el('h2', { textContent: 'Frases da unidade' }),
     ...unit.items.map(phrase),
   );
@@ -147,6 +163,44 @@ function reading(unit, back) {
     })),
     result,
     player(text, '🔊 Ouvir o texto'));
+}
+
+// como nos exames: o texto só aparece depois da resposta
+function listening(unit, back) {
+  const { text, q, options } = unit.listen;
+  const result = el('div', { role: 'status', className: 'body' });
+  const choices = L.shuffle(options).map((o) => button(o, () => {
+    choices.forEach((c) => { c.disabled = true; });
+    result.replaceChildren(
+      el('p', { textContent: o === options[0] ? 'Certo!' : `Resposta: ${options[0]}` }),
+      el('p', { textContent: text, lang }));
+  }));
+  screen('Compreensão oral', back,
+    el('p', { textContent: 'No exame, muitas vezes se ouve uma única vez. Tente assim primeiro.' }),
+    player(text, '🔊 Ouvir'),
+    el('p', { className: 'prompt', textContent: q }),
+    ...choices, result);
+}
+
+// sem nota automática: o rascunho fica salvo e você compara com o modelo
+function writing(unit, back) {
+  const { task, model } = unit.write;
+  const id = `${KEY}-texto:${lang}:${unit.id}`;
+  const area = el('textarea', { rows: 8, lang, spellcheck: false, ariaLabel: 'Seu texto' });
+  const count = el('small');
+  try { area.value = localStorage.getItem(id) || ''; } catch {}
+  const update = () => { count.textContent = `${area.value.split(/\s+/).filter(Boolean).length} palavra(s)`; };
+  area.oninput = () => { update(); try { localStorage.setItem(id, area.value); } catch {} };
+  update();
+  const answer = el('article', { hidden: true },
+    el('p', { textContent: model, lang }),
+    player(model, '🔊 Ouvir o modelo'),
+    el('p', { textContent: 'Compare: respondi a tudo o que foi pedido? Usei cumprimento e despedida quando cabia? Os verbos estão no tempo certo? Liguei as ideias?' }));
+  screen('Redação', back,
+    el('p', { textContent: task }),
+    area, count,
+    button('Ver um modelo', () => { answer.hidden = false; }),
+    answer);
 }
 
 // sem nota automática: você ouve o modelo, grava e compara
