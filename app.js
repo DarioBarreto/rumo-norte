@@ -4,7 +4,7 @@ import { LEGACY, LEGACY_UNITS } from './legacy.js';
 import { makeProfessor, professorUrl } from './professor.js';
 
 const KEY = 'rumo-norte';
-const VERSION = 13;
+const VERSION = 14;
 let openLevel; // nível que você abriu por último
 const PROFILES = KEY + '-perfis';
 let profiles = { list: [], current: null };

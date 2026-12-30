@@ -46,3 +46,4 @@ button.who{border:0;background:none;padding:0;min-height:28px;color:var(--muted)
 .text{white-space:pre-wrap;overflow-wrap:anywhere}
 .mine{background:var(--soft)}
 mark{background:none;color:inherit;font-weight:700;text-decoration:underline 2px var(--accent);text-underline-offset:3px}
+audio{width:100%}

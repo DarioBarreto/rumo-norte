@@ -25,47 +25,45 @@ async function post(path, body) {
   return data;
 }
 
-// ditado no idioma da lição, sem trocar o teclado. Devolve null se o navegador não tiver
-function microphone({ el, button, input, note, locale }) {
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognition) return null;
+// grava a fala para o professor ouvir. Devolve null se o aparelho não grava
+function recorder({ button, note, onaudio }) {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return null;
   let active = null;
-  const talk = button('🎤 Falar', () => {
+  let keep = true;
+  let busy = false;
+  const label = () => { talk.textContent = active ? '⏹ Parar e enviar' : '🎤 Falar'; };
+  const talk = button('🎤 Falar', async () => {
     if (active) return active.stop();
-    window.speechSynthesis?.cancel(); // para o microfone não ouvir o professor
-    const before = input.value.trim();
-    const rec = new Recognition();
-    rec.lang = locale;
-    rec.interimResults = true;
-    rec.continuous = true;
-    rec.onresult = (e) => {
-      const said = [...e.results].map((r) => r[0].transcript.trim()).join(' ');
-      input.value = [before, said].filter(Boolean).join(' ');
-    };
-    rec.onerror = (e) => {
-      note.textContent = e.error === 'not-allowed' || e.error === 'service-not-allowed'
-        ? 'Sem acesso ao microfone. Libere nas configurações ou use o microfone do teclado.'
-        : 'Não entendi. Tente de novo ou use o microfone do teclado.';
-    };
-    rec.onend = () => { active = null; talk.textContent = '🎤 Falar'; };
-    try {
-      rec.start();
-    } catch {
-      note.textContent = 'O botão Falar não funcionou aqui. Use o microfone do teclado.';
-      return;
-    }
-    active = rec;
+    if (busy) return;
+    busy = true;
+    window.speechSynthesis?.cancel(); // para não gravar a voz do professor
     note.textContent = '';
-    talk.textContent = '⏹ Parar';
-  });
-  // ao sair da tela ou enviar, o que chegar depois é descartado
-  const cancel = () => {
-    if (!active) return;
-    active.onresult = active.onerror = null;
-    active.abort();
-    active = null;
-    talk.textContent = '🎤 Falar';
-  };
+    keep = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // a tela pode ter sido fechada enquanto o navegador pedia permissão
+      if (!keep) return stream.getTracks().forEach((t) => t.stop());
+      const rec = new MediaRecorder(stream);
+      const chunks = [];
+      const limit = setTimeout(() => rec.state === 'recording' && rec.stop(), 19000);
+      rec.ondataavailable = (e) => chunks.push(e.data);
+      rec.onstop = () => {
+        clearTimeout(limit);
+        stream.getTracks().forEach((t) => t.stop());
+        active = null;
+        label();
+        if (keep) onaudio(new Blob(chunks, { type: rec.mimeType }));
+      };
+      rec.start();
+      active = rec;
+      label();
+    } catch {
+      note.textContent = 'Não consegui usar o microfone. Libere o acesso nas configurações do navegador.';
+    } finally {
+      busy = false;
+    }
+  }, 'primary');
+  const cancel = () => { keep = false; active?.stop(); };
   return { talk, cancel };
 }
 
@@ -187,15 +185,24 @@ export function makeProfessor({ el, button, screen, player, profile, lang }) {
     const history = [];
     const field = passwordField();
     const log = el('div', { role: 'log' });
-    const input = el('textarea', { rows: 3, lang: lang(), ariaLabel: 'Sua mensagem', placeholder: 'Escreva ou use o microfone do teclado' });
+    const input = el('textarea', { rows: 3, lang: lang(), ariaLabel: 'Sua mensagem', placeholder: 'Ou escreva aqui' });
     const note = el('p', { role: 'status' });
-    const turn = async (message) => {
-      send.disabled = true;
-      note.textContent = 'O professor está pensando…';
+    const busy = (on) => {
+      send.disabled = on;
+      if (mic) mic.talk.disabled = on;
+    };
+    const turn = async (message, recording) => {
+      busy(true);
+      note.textContent = recording ? 'O professor está ouvindo…' : 'O professor está pensando…';
       try {
-        const reply = await ask(field, unit, { mode: 'conversa', history, text: message });
-        history.push({ role: 'user', content: message }, { role: 'assistant', content: reply });
-        if (history.length > 2 || input.value) log.append(text(message, 'mine'));
+        const reply = recording
+          ? await ask(field, unit, { mode: 'conversa', history, audio: await toWav(recording) }, '/pronuncia')
+          : await ask(field, unit, { mode: 'conversa', history, text: message });
+        // no áudio, o que o professor ouviu entra no histórico como a fala do aluno
+        const said = recording ? reply.match(/^Ouvi:\s*(.+)$/m)?.[1] ?? '(fala em áudio)' : message;
+        history.push({ role: 'user', content: said }, { role: 'assistant', content: reply });
+        if (recording) log.append(el('audio', { controls: true, src: URL.createObjectURL(recording) }));
+        else if (history.length > 2 || input.value) log.append(text(message, 'mine'));
         // antes de "---" vem a fala no idioma estudado: é o que se ouve
         log.append(text(reply), player(reply.split('\n---')[0], '🔊 Ouvir a resposta'));
         input.value = '';
@@ -203,18 +210,18 @@ export function makeProfessor({ el, button, screen, player, profile, lang }) {
       } catch (e) {
         note.textContent = e.message;
       }
-      send.disabled = false;
+      busy(false);
     };
-    const send = button('Enviar', () => {
+    const send = button('Enviar texto', () => {
       mic?.cancel();
       const message = input.value.trim() || (history.length ? '' : 'Olá! Vamos começar.');
       if (message) turn(message);
-    }, 'primary');
-    const mic = microphone({ el, button, input, note, locale: lang() === 'fr' ? 'fr-CA' : 'en-CA' });
+    });
+    const mic = recorder({ button, note, onaudio: (recording) => turn('', recording) });
     screen('Conversa com o professor', () => { mic?.cancel(); back(); },
-      el('small', { textContent: mic ? `${NOTICE} No botão Falar, o navegador pode enviar o áudio à Apple ou ao Google para transcrever.` : NOTICE }),
-      el('p', { textContent: `Tema: ${unit.title}. Toque em Enviar para o professor começar.` }),
-      field, log, input, ...(mic ? [mic.talk] : []), send, note);
+      el('small', { textContent: mic ? `${NOTICE} No botão Falar, sua gravação é enviada à OpenAI, que também é uma inteligência artificial; o servidor do app não guarda o áudio.` : NOTICE }),
+      el('p', { textContent: `Tema: ${unit.title}. Toque em Enviar texto para o professor começar, ou em Falar.` }),
+      field, log, ...(mic ? [mic.talk] : []), input, send, note);
   }
 
   // os pais veem as conversas; a senha deles não fica guardada no aparelho
