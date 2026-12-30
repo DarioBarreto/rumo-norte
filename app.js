@@ -3,6 +3,7 @@ import * as L from './logic.js';
 import { LEGACY, LEGACY_UNITS } from './legacy.js';
 
 const KEY = 'rumo-norte';
+const VERSION = 4;
 let state = L.newState();
 let lang = 'en';
 try {
@@ -22,26 +23,54 @@ const el = (tag, props = {}, ...kids) => {
 };
 const button = (label, onclick, cls = '') => el('button', { type: 'button', textContent: label, onclick, className: cls });
 
-function speak(text, rate = 0.85) {
+let turn = 0; // muda a cada novo pedido, para encerrar a fala anterior
+let utterance; // guardado para o navegador não descartar antes do fim
+
+function hush() {
+  turn++;
+  if (!('speechSynthesis' in window)) return;
+  // só cancela se houver fala em andamento: alguns celulares engolem a repetição
+  if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+}
+
+function say(text, rate, onend) {
   if (!('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(text);
   const voice = COURSES[lang].voice;
   u.lang = voice;
   u.voice = speechSynthesis.getVoices().find((v) => v.lang === voice) ?? null;
   u.rate = rate;
-  // só cancela se houver fala em andamento: alguns celulares engolem a repetição
-  if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+  u.onend = onend ?? null;
+  utterance = u;
   speechSynthesis.speak(u);
+}
+
+function speak(text) {
+  hush();
+  say(text, 0.85);
+}
+
+// muitas vozes ignoram a velocidade: fala palavra por palavra, com silêncio entre elas
+function speakSlowly(text) {
+  hush();
+  const mine = turn;
+  const list = L.words(text);
+  const step = (i) => {
+    if (mine !== turn || i >= list.length) return;
+    say(list[i], 0.6, () => setTimeout(() => step(i + 1), 700));
+  };
+  step(0);
 }
 
 // pode tocar quantas vezes quiser, em velocidade normal ou devagar
 const player = (text, label = '🔊 Ouvir') => el('div', { className: 'player' },
   button(label, () => speak(text)),
-  button('🐢 Devagar', () => speak(L.spaced(text), 0.5)));
+  button('🐢 Devagar', () => speakSlowly(text)));
 
 const refs = () => COURSES[lang].units.flatMap((u) => u.items.map((item) => ({ id: `${lang}:${item[0]}`, item, unit: u.id })));
 
 function home(tab = 'trail') {
+  hush();
   const due = L.dueIds(state, lang);
   root.replaceChildren(
     el('header', {},
@@ -70,6 +99,7 @@ function home(tab = 'trail') {
       el('b', { textContent: `${i + 1}. ${u.title}` }),
       el('small', { textContent: times ? `${times} lição(ões) feita(s)` : 'Nova' })));
   });
+  root.append(el('small', { textContent: `Versão ${VERSION}` }));
 }
 
 function canada() {
@@ -81,7 +111,7 @@ function canada() {
 }
 
 const screen = (title, back, ...kids) => {
-  speechSynthesis?.cancel();
+  hush();
   root.replaceChildren(button('← Voltar', back), el('h2', { textContent: title }), ...kids);
   scrollTo(0, 0);
 };
@@ -163,6 +193,7 @@ function lesson(list, unit) {
   let done = 0;
 
   const next = () => {
+    hush();
     const ex = queue.shift();
     if (!ex) return finish();
     let answer = '';

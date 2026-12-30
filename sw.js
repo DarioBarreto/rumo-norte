@@ -1,5 +1,5 @@
 // rede primeiro; cache quando estiver sem internet
-const CACHE = 'rumo-norte-v2';
+const CACHE = 'rumo-norte-v4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'content.js', 'a1a.js', 'a1b.js', 'legacy.js', 'icon.svg', 'icon.png', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))));
 self.addEventListener('fetch', (e) => {
