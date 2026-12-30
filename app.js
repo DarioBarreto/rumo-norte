@@ -1,5 +1,6 @@
 import { COURSES } from './content.js';
 import * as L from './logic.js';
+import { LEGACY, LEGACY_UNITS } from './legacy.js';
 
 const KEY = 'rumo-norte';
 let state = L.newState();
@@ -7,6 +8,7 @@ let lang = 'en';
 try {
   state = { ...state, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
   lang = localStorage.getItem(KEY + '-lang') || 'en';
+  state = L.migrate(state, LEGACY, LEGACY_UNITS);
 } catch {}
 const save = () => {
   try { localStorage.setItem(KEY, JSON.stringify(state)); localStorage.setItem(KEY + '-lang', lang); } catch {}
@@ -20,18 +22,24 @@ const el = (tag, props = {}, ...kids) => {
 };
 const button = (label, onclick, cls = '') => el('button', { type: 'button', textContent: label, onclick, className: cls });
 
-function speak(text) {
+function speak(text, rate = 0.85) {
   if (!('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(text);
   const voice = COURSES[lang].voice;
   u.lang = voice;
   u.voice = speechSynthesis.getVoices().find((v) => v.lang === voice) ?? null;
-  u.rate = 0.85;
-  speechSynthesis.cancel();
+  u.rate = rate;
+  // só cancela se houver fala em andamento: alguns celulares engolem a repetição
+  if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
   speechSynthesis.speak(u);
 }
 
-const refs = () => COURSES[lang].units.flatMap((u, ui) => u.items.map((item, i) => ({ id: `${lang}:${ui}:${i}`, item, ui })));
+// pode tocar quantas vezes quiser, em velocidade normal ou devagar
+const player = (text, label = '🔊 Ouvir') => el('div', { className: 'player' },
+  button(label, () => speak(text)),
+  button('🐢 Devagar', () => speak(text, 0.5)));
+
+const refs = () => COURSES[lang].units.flatMap((u) => u.items.map((item) => ({ id: `${lang}:${item[0]}`, item, unit: u.id })));
 
 function home(tab = 'trail') {
   const due = L.dueIds(state, lang);
@@ -53,11 +61,14 @@ function home(tab = 'trail') {
     el('progress', { max: L.GOAL, value: xp }),
   );
   if (due.length) root.append(button(`Revisar ${due.length} frase(s)`, () => lesson(refs().filter((r) => due.includes(r.id)).slice(0, 10)), 'primary'));
-  COURSES[lang].units.forEach((u, ui) => {
-    const times = state.done[`${lang}:${ui}`] || 0;
-    root.append(el('button', { type: 'button', className: 'unit', onclick: () => intro(ui) },
-      el('b', { textContent: `${ui + 1}. ${u.title}` }),
-      el('small', { textContent: times ? `Concluída ${times}x` : 'Nova' })));
+  const units = COURSES[lang].units;
+  const complete = units.filter((u) => state.done[`${lang}:${u.id}`]).length;
+  root.append(el('h2', { textContent: `A1 · ${complete}/${units.length} unidades` }));
+  units.forEach((u, i) => {
+    const times = state.done[`${lang}:${u.id}`] || 0;
+    root.append(el('button', { type: 'button', className: 'unit', onclick: () => intro(u) },
+      el('b', { textContent: `${i + 1}. ${u.title}` }),
+      el('small', { textContent: times ? `${times} lição(ões) feita(s)` : 'Nova' })));
   });
 }
 
@@ -69,19 +80,83 @@ function canada() {
     card('Atenção', 'Resultados valem 2 anos. Regras e notas mudam: confirme em canada.ca antes de agendar um exame.'));
 }
 
-function intro(ui) {
-  const unit = COURSES[lang].units[ui];
-  root.replaceChildren(
-    button('← Voltar', () => home()),
-    el('h2', { textContent: unit.title }),
-    el('p', { textContent: 'Ouça e repita em voz alta antes de começar.' }),
-    ...unit.items.map(([text, pt]) => el('button', { type: 'button', className: 'unit', onclick: () => speak(text) },
-      el('b', { textContent: `🔊 ${text}` }), el('small', { textContent: pt }))),
-    button('Começar lição', () => lesson(refs().filter((r) => r.ui === ui), ui), 'primary'),
+const screen = (title, back, ...kids) => {
+  speechSynthesis?.cancel();
+  root.replaceChildren(button('← Voltar', back), el('h2', { textContent: title }), ...kids);
+  scrollTo(0, 0);
+};
+const phrase = ([text, pt]) => el('button', { type: 'button', className: 'unit', onclick: () => speak(text) },
+  el('b', { textContent: `🔊 ${text}` }), el('small', { textContent: pt }));
+
+function intro(unit) {
+  const mine = refs().filter((r) => r.unit === unit.id);
+  const back = () => intro(unit);
+  screen(unit.title, () => home(),
+    el('article', {}, el('p', { textContent: unit.grammar })),
+    button('Lição 1 (frases 1–10)', () => lesson(mine.slice(0, 10), unit.id), 'primary'),
+    button('Lição 2 (frases 11–20)', () => lesson(mine.slice(10), unit.id), 'primary'),
+    button('💬 Diálogo', () => screen('Diálogo', back,
+      el('p', { textContent: 'Toque em cada fala para ouvir.' }), ...unit.talk.map(phrase))),
+    button('📖 Leitura', () => reading(unit, back)),
+    button('🎙 Treinar a fala', () => speaking(unit, back)),
+    el('h2', { textContent: 'Frases da unidade' }),
+    ...unit.items.map(phrase),
   );
 }
 
-function lesson(list, ui) {
+function reading(unit, back) {
+  const { text, q, options } = unit.read;
+  const result = el('p', { role: 'status' });
+  screen('Leitura', back,
+    el('p', { className: 'prompt', textContent: text, lang }),
+    el('p', { textContent: q }),
+    ...L.shuffle(options).map((o) => button(o, () => {
+      result.textContent = o === options[0] ? 'Certo!' : 'Ainda não. Leia de novo.';
+    })),
+    result,
+    player(text, '🔊 Ouvir o texto'));
+}
+
+// sem nota automática: você ouve o modelo, grava e compara
+function speaking(unit, back) {
+  const list = [...unit.talk, ...L.shuffle(unit.items).slice(0, 6)];
+  let i = 0;
+  let recorder = null;
+  const stop = () => { if (recorder?.state === 'recording') recorder.stop(); };
+  const show = () => {
+    const [text, pt] = list[i];
+    const audio = el('audio', { controls: true, hidden: true });
+    const note = el('p', { role: 'status' });
+    const rec = button('⏺ Gravar', async () => {
+      if (recorder?.state === 'recording') return stop();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const chunks = [];
+        recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = (e) => chunks.push(e.data);
+        recorder.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          audio.src = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType }));
+          audio.hidden = false;
+          rec.textContent = '⏺ Gravar de novo';
+        };
+        recorder.start();
+        rec.textContent = '⏹ Parar';
+      } catch {
+        note.textContent = 'Não consegui usar o microfone. Libere o acesso nas configurações do navegador.';
+      }
+    }, 'primary');
+    screen(`Fala ${i + 1}/${list.length}`, () => { stop(); back(); },
+      el('p', { className: 'prompt', textContent: text, lang }),
+      el('p', { textContent: pt }),
+      player(text, '🔊 Ouvir o modelo'),
+      rec, audio, note,
+      button(i + 1 < list.length ? 'Próxima' : 'Terminar', () => { stop(); if (++i < list.length) show(); else back(); }));
+  };
+  show();
+}
+
+function lesson(list, unit) {
   const queue = L.buildExercises(list, refs().map((r) => r.item));
   const total = queue.length;
   const missed = new Set();
@@ -97,8 +172,8 @@ function lesson(list, ui) {
     const body = el('div', { className: 'body' });
     const titles = { meaning: 'O que significa?', listen: 'Ouça e escolha o significado', build: 'Monte a frase', write: 'Escreva no idioma' };
 
-    if (ex.type === 'listen') body.append(button('🔊 Ouvir', () => speak(ex.text)));
-    else if (ex.type === 'meaning') body.append(button(`🔊 ${ex.text}`, () => speak(ex.text)));
+    if (ex.type === 'listen') body.append(player(ex.text, '🔊 Ouvir (quantas vezes quiser)'));
+    else if (ex.type === 'meaning') body.append(player(ex.text, `🔊 ${ex.text}`));
     else body.append(el('p', { className: 'prompt', textContent: ex.pt }));
 
     if (ex.type === 'write') {
@@ -136,6 +211,7 @@ function lesson(list, ui) {
       speak(ex.text);
       root.append(el('div', { className: ok ? 'feedback ok' : 'feedback bad', role: 'status' },
         el('p', { textContent: ok ? 'Certo!' : `Resposta: ${ex.answer}` }),
+        player(ex.text, '🔊 Ouvir de novo'),
         button('Continuar', next, 'primary')));
     };
 
@@ -150,7 +226,7 @@ function lesson(list, ui) {
   const finish = () => {
     const points = total + (missed.size ? 0 : 5);
     L.addXp(state, points);
-    if (ui !== undefined) state.done[`${lang}:${ui}`] = (state.done[`${lang}:${ui}`] || 0) + 1;
+    if (unit) state.done[`${lang}:${unit}`] = (state.done[`${lang}:${unit}`] || 0) + 1;
     save();
     root.replaceChildren(
       el('img', { src: 'icon.svg', alt: '', width: 120, height: 120 }),

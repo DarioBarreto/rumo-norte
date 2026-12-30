@@ -43,13 +43,32 @@ export const shuffle = (a, rnd = Math.random) => {
   return r;
 };
 
+// a pontuação solta do francês (" ?") fica presa à palavra anterior
+export const words = (t) => t.replace(/ ([?!:;])/g, '\u00a0$1').split(' ');
+
+// converte o progresso da primeira versão (ids por posição) para ids pelo texto
+export function migrate(s, legacy, unitIds) {
+  const cards = {};
+  for (const [id, card] of Object.entries(s.cards)) {
+    const [lang, u, i] = id.split(':');
+    const text = /^\d+$/.test(u) ? legacy[lang]?.[u]?.[i] : null;
+    cards[text ? `${lang}:${text}` : id] = card;
+  }
+  const done = {};
+  for (const [id, n] of Object.entries(s.done)) {
+    const [lang, u] = id.split(':');
+    done[/^\d+$/.test(u) ? `${lang}:${unitIds[u]}` : id] = n;
+  }
+  return { ...s, cards, done };
+}
+
 // refs: [{id, item}], pool: todos os itens do idioma
 export function buildExercises(refs, pool, rnd = Math.random) {
   const types = ['meaning', 'listen', 'build', 'write'];
   return shuffle(refs, rnd).map(({ id, item }, i) => {
     const [text, pt] = item;
     let type = types[i % types.length];
-    if (type === 'build' && text.split(' ').length < 2) type = 'meaning';
+    if (type === 'build' && words(text).length < 2) type = 'meaning';
     const ex = { id, type, text, pt };
     if (type === 'meaning' || type === 'listen') {
       const others = shuffle(pool.filter((p) => p[1] !== pt), rnd).slice(0, 3).map((p) => p[1]);
@@ -57,7 +76,7 @@ export function buildExercises(refs, pool, rnd = Math.random) {
       ex.answer = pt;
     } else {
       ex.answer = text;
-      if (type === 'build') ex.options = shuffle(text.split(' '), rnd);
+      if (type === 'build') ex.options = shuffle(words(text), rnd);
     }
     return ex;
   });
