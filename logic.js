@@ -81,3 +81,12 @@ export function buildExercises(refs, pool, rnd = Math.random) {
     return ex;
   });
 }
+
+// perfis da família neste aparelho. O primeiro (p1) herda o progresso que já existia
+export const storageKey = (base, id) => (!id || id === 'p1' ? base : `${base}@${id}`);
+export function addProfile(profiles, name, id = 'p' + Date.now().toString(36)) {
+  const clean = name.trim().slice(0, 20);
+  if (!clean) return profiles;
+  const newId = profiles.list.length ? id : 'p1';
+  return { list: [...profiles.list, { id: newId, name: clean }], current: newId };
+}

@@ -1,20 +1,34 @@
 import { COURSES, LEVELS } from './content.js';
 import * as L from './logic.js';
 import { LEGACY, LEGACY_UNITS } from './legacy.js';
+import { makeProfessor, professorUrl } from './professor.js';
 
 const KEY = 'rumo-norte';
-const VERSION = 8;
+const VERSION = 9;
 let openLevel; // nível que você abriu por último
-let state = L.newState();
-let lang = 'en';
-try {
-  state = { ...state, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
-  lang = localStorage.getItem(KEY + '-lang') || 'en';
-  state = L.migrate(state, LEGACY, LEGACY_UNITS);
-} catch {}
+const PROFILES = KEY + '-perfis';
+let profiles = { list: [], current: null };
+let state, lang;
+try { profiles = { ...profiles, ...JSON.parse(localStorage.getItem(PROFILES) || '{}') }; } catch {}
+const me = () => profiles.list.find((p) => p.id === profiles.current);
+const store = () => L.storageKey(KEY, profiles.current);
+function load() {
+  state = L.newState();
+  lang = 'en';
+  openLevel = undefined;
+  try {
+    state = { ...state, ...JSON.parse(localStorage.getItem(store()) || '{}') };
+    lang = localStorage.getItem(store() + '-lang') || 'en';
+    state = L.migrate(state, LEGACY, LEGACY_UNITS);
+  } catch {}
+}
 const save = () => {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); localStorage.setItem(KEY + '-lang', lang); } catch {}
+  try { localStorage.setItem(store(), JSON.stringify(state)); localStorage.setItem(store() + '-lang', lang); } catch {}
 };
+const saveProfiles = () => {
+  try { localStorage.setItem(PROFILES, JSON.stringify(profiles)); } catch {}
+};
+load();
 
 const root = document.querySelector('#app');
 const el = (tag, props = {}, ...kids) => {
@@ -77,7 +91,9 @@ function home(tab = 'trail') {
   root.replaceChildren(
     el('header', {},
       el('img', { src: 'icon.svg', alt: '', width: 44, height: 44 }),
-      el('h1', { textContent: 'Destiny Maple' }),
+      el('div', { className: 'label' },
+        el('h1', { textContent: 'Destiny Maple' }),
+        button(`👤 ${me()?.name ?? 'Perfil'}`, who, 'who')),
       el('span', { className: 'chip', textContent: `🔥 ${L.liveStreak(state)}`, title: 'Dias seguidos' })),
     el('nav', {},
       ...Object.entries(COURSES).map(([id, c]) => button(c.name, () => { lang = id; openLevel = undefined; save(); home(); }, tab === 'trail' && id === lang ? 'on' : '')),
@@ -127,6 +143,35 @@ function canada() {
     card('Atenção', 'Resultados valem 2 anos. Regras e notas mudam: confirme em canada.ca antes de agendar um exame.'));
 }
 
+// quem está usando este aparelho
+function who() {
+  hush();
+  const first = !profiles.list.length;
+  const input = el('input', { maxLength: 20, placeholder: 'Nome', autocomplete: 'off', ariaLabel: 'Nome do novo perfil' });
+  const add = () => {
+    if (!input.value.trim()) return;
+    profiles = L.addProfile(profiles, input.value);
+    saveProfiles(); load(); home();
+  };
+  input.onkeydown = (e) => { if (e.key === 'Enter') add(); };
+  root.replaceChildren(
+    el('h2', { textContent: first ? 'Como você se chama?' : 'Quem vai estudar?' }),
+    ...profiles.list.map((p) => button(p.name, () => { profiles.current = p.id; saveProfiles(); load(); home(); }, p.id === profiles.current ? 'on' : '')),
+    el('p', { textContent: first ? 'Cada pessoa tem sua trilha, XP, sequência e revisão.' : 'Novo perfil:' }),
+    input,
+    button(first ? 'Começar' : 'Criar perfil', add, 'primary'),
+    ...(first ? [] : [
+      button('Mudar meu nome', () => {
+        const name = prompt('Novo nome', me()?.name)?.trim().slice(0, 20);
+        if (name) { me().name = name; saveProfiles(); who(); }
+      }),
+      ...(professorUrl() ? [button('Área dos responsáveis', () => professor.history(who))] : []),
+      button('← Voltar', () => home()),
+    ]),
+  );
+  scrollTo(0, 0);
+}
+
 const screen = (title, back, ...kids) => {
   hush();
   root.replaceChildren(button('← Voltar', back), el('h2', { textContent: title }), ...kids);
@@ -146,6 +191,7 @@ function intro(unit) {
       el('p', { textContent: 'Toque em cada fala para ouvir.' }), ...unit.talk.map(phrase))),
     button('📖 Leitura', () => reading(unit, back)),
     button('🎙 Treinar a fala', () => speaking(unit, back)),
+    ...(professorUrl() ? [button('🧑‍🏫 Conversar com o professor', () => professor.chat(unit, back))] : []),
     ...(unit.listen ? [button('🎧 Compreensão oral', () => listening(unit, back))] : []),
     ...(unit.write ? [button('✍️ Redação', () => writing(unit, back))] : []),
     el('h2', { textContent: 'Frases da unidade' }),
@@ -186,7 +232,7 @@ function listening(unit, back) {
 // sem nota automática: o rascunho fica salvo e você compara com o modelo
 function writing(unit, back) {
   const { task, model } = unit.write;
-  const id = `${KEY}-texto:${lang}:${unit.id}`;
+  const id = `${store()}-texto:${lang}:${unit.id}`;
   const area = el('textarea', { rows: 8, lang, spellcheck: false, ariaLabel: 'Seu texto' });
   const count = el('small');
   try { area.value = localStorage.getItem(id) || ''; } catch {}
@@ -200,6 +246,7 @@ function writing(unit, back) {
   screen('Redação', back,
     el('p', { textContent: task }),
     area, count,
+    ...(professorUrl() ? [professor.correction(unit, () => area.value)] : []),
     button('Ver um modelo', () => { answer.hidden = false; }),
     answer);
 }
@@ -325,5 +372,8 @@ function lesson(list, unit) {
   next();
 }
 
-home();
+const professor = makeProfessor({ el, button, screen, player, profile: () => me(), lang: () => lang });
+
+if (profiles.list.length) home();
+else who();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
