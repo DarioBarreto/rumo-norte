@@ -37,7 +37,7 @@ function speak(text, rate = 0.85) {
 // pode tocar quantas vezes quiser, em velocidade normal ou devagar
 const player = (text, label = '🔊 Ouvir') => el('div', { className: 'player' },
   button(label, () => speak(text)),
-  button('🐢 Devagar', () => speak(text, 0.5)));
+  button('🐢 Devagar', () => speak(L.spaced(text), 0.5)));
 
 const refs = () => COURSES[lang].units.flatMap((u) => u.items.map((item) => ({ id: `${lang}:${item[0]}`, item, unit: u.id })));
 

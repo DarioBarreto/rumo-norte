@@ -46,6 +46,9 @@ export const shuffle = (a, rnd = Math.random) => {
 // a pontuação solta do francês (" ?") fica presa à palavra anterior
 export const words = (t) => t.replace(/ ([?!:;])/g, '\u00a0$1').split(' ');
 
+// muitas vozes ignoram a velocidade: o ponto depois de cada palavra força a pausa
+export const spaced = (t) => words(t).map((w) => w.replace(/[.,;:]+$/, '')).join('. ');
+
 // converte o progresso da primeira versão (ids por posição) para ids pelo texto
 export function migrate(s, legacy, unitIds) {
   const cards = {};
