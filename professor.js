@@ -69,17 +69,43 @@ function microphone({ el, button, input, note, locale }) {
   return { talk, cancel };
 }
 
+// converte a gravação do celular para WAV 16 kHz mono, o formato que o servidor aceita
+export async function toWav(blob) {
+  const context = new AudioContext();
+  const source = await context.decodeAudioData(await blob.arrayBuffer());
+  context.close();
+  if (source.duration > 20) throw new Error('Gravação longa demais. Grave só a frase (até 20 segundos).');
+  const rate = 16000;
+  const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(source.duration * rate)), rate);
+  const player = offline.createBufferSource();
+  player.buffer = source;
+  player.connect(offline.destination);
+  player.start();
+  const samples = (await offline.startRendering()).getChannelData(0);
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const word = (at, t) => [...t].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  word(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); word(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  word(36, 'data'); view.setUint32(40, samples.length * 2, true);
+  samples.forEach((s, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true));
+  const bytes = new Uint8Array(view.buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
 export function makeProfessor({ el, button, screen, player, profile, lang }) {
   const saved = () => { try { return localStorage.getItem(PASSWORD) || ''; } catch { return ''; } };
   const passwordField = () => {
     const input = el('input', { type: 'password', placeholder: 'Senha da família', autocomplete: 'current-password', ariaLabel: 'Senha da família', hidden: !!saved() });
     return input;
   };
-  const ask = async (field, unit, extra) => {
+  const ask = async (field, unit, extra, path = '/professor') => {
     const password = saved() || field.value;
     if (!password) { field.hidden = false; throw new Error('Digite a senha da família.'); }
     try {
-      const data = await post('/professor', {
+      const data = await post(path, {
         password, lang: lang(), level: unit.level, unit: unit.title,
         profile: profile()?.id, name: profile()?.name, ...extra,
       });
@@ -109,6 +135,30 @@ export function makeProfessor({ el, button, screen, player, profile, lang }) {
       send.disabled = false;
     }, 'primary');
     return el('div', { className: 'body' }, el('small', { textContent: NOTICE }), field, send, out);
+  }
+
+  // aparece depois de gravar, na tela de treinar a fala
+  function pronunciation(unit, phrase) {
+    const field = passwordField();
+    const out = el('div', { role: 'status' });
+    let blob = null;
+    const send = button('🧑‍🏫 Avaliar minha pronúncia', async () => {
+      send.disabled = true;
+      out.replaceChildren(text('O professor está ouvindo…'));
+      try {
+        const audio = await toWav(blob).catch((e) => {
+          throw new Error(e.message.startsWith('Gravação') ? e.message : 'Não consegui ler a gravação. Grave de novo.');
+        });
+        out.replaceChildren(text(await ask(field, unit, { text: phrase, audio }, '/pronuncia')));
+      } catch (e) {
+        out.replaceChildren(text(e.message));
+      }
+      send.disabled = false;
+    }, 'primary');
+    const box = el('div', { className: 'body', hidden: true },
+      el('small', { textContent: 'Ao avaliar, sua gravação é enviada à OpenAI (inteligência artificial, não uma pessoa; pode errar). O servidor do app não guarda o áudio; a avaliação fica 30 dias para os responsáveis. Não diga dados pessoais.' }),
+      field, send, out);
+    return { box, recorded: (recording) => { blob = recording; box.hidden = false; out.replaceChildren(); } };
   }
 
   function chat(unit, back) {
@@ -154,7 +204,7 @@ export function makeProfessor({ el, button, screen, player, profile, lang }) {
       try {
         const { entries } = await post('/historico', { password: field.value });
         list.replaceChildren(...(entries.length ? entries.map((e) => text(
-          `${e.flag ? '⚠️ ATENÇÃO — ' : ''}${e.name} · ${new Date(e.at).toLocaleString('pt-BR')} · ${e.mode}\n\nEscreveu: ${e.text}\n\nProfessor: ${e.reply}`,
+          `${e.flag ? '⚠️ ATENÇÃO — ' : ''}${e.name} · ${new Date(e.at).toLocaleString('pt-BR')} · ${e.mode}\n\n${e.mode === 'pronuncia' ? 'Frase lida' : 'Escreveu'}: ${e.text}\n\nProfessor: ${e.reply}`,
         )) : [text('Nenhuma conversa nos últimos 30 dias.')]));
       } catch (e) {
         list.replaceChildren(text(e.message));
@@ -163,5 +213,5 @@ export function makeProfessor({ el, button, screen, player, profile, lang }) {
     screen('Área dos responsáveis', back, field, open, list);
   }
 
-  return { correction, chat, history };
+  return { correction, chat, history, pronunciation };
 }

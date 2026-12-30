@@ -4,7 +4,7 @@ import { LEGACY, LEGACY_UNITS } from './legacy.js';
 import { makeProfessor, professorUrl } from './professor.js';
 
 const KEY = 'rumo-norte';
-const VERSION = 11;
+const VERSION = 12;
 let openLevel; // nível que você abriu por último
 const PROFILES = KEY + '-perfis';
 let profiles = { list: [], current: null };
@@ -261,6 +261,7 @@ function speaking(unit, back) {
     const [text, pt] = list[i];
     const audio = el('audio', { controls: true, hidden: true });
     const note = el('p', { role: 'status' });
+    const assess = professorUrl() ? professor.pronunciation(unit, text) : null;
     const rec = button('⏺ Gravar', async () => {
       if (recorder?.state === 'recording') return stop();
       try {
@@ -270,7 +271,9 @@ function speaking(unit, back) {
         recorder.ondataavailable = (e) => chunks.push(e.data);
         recorder.onstop = () => {
           stream.getTracks().forEach((t) => t.stop());
-          audio.src = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType }));
+          const recording = new Blob(chunks, { type: recorder.mimeType });
+          audio.src = URL.createObjectURL(recording);
+          assess?.recorded(recording);
           audio.hidden = false;
           rec.textContent = '⏺ Gravar de novo';
         };
@@ -285,6 +288,7 @@ function speaking(unit, back) {
       el('p', { textContent: pt }),
       player(text, '🔊 Ouvir o modelo'),
       rec, audio, note,
+      ...(assess ? [assess.box] : []),
       button(i + 1 < list.length ? 'Próxima' : 'Terminar', () => { stop(); if (++i < list.length) show(); else back(); }));
   };
   show();
