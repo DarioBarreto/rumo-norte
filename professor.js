@@ -219,7 +219,7 @@ export function makeProfessor({ el, button, screen, player, profile, lang }) {
     });
     const mic = recorder({ button, note, onaudio: (recording) => turn('', recording) });
     screen('Conversa com o professor', () => { mic?.cancel(); back(); },
-      el('small', { textContent: mic ? `${NOTICE} No botão Falar, sua gravação é enviada à OpenAI, que também é uma inteligência artificial; o servidor do app não guarda o áudio.` : NOTICE }),
+      el('small', { textContent: mic ? `${NOTICE} No botão Falar, sua gravação é enviada à OpenAI, também uma inteligência artificial, e a transcrição vai à Anthropic; o servidor do app não guarda o áudio.` : NOTICE }),
       el('p', { textContent: `Tema: ${unit.title}. Toque em Enviar texto para o professor começar, ou em Falar.` }),
       field, log, ...(mic ? [mic.talk] : []), input, send, note);
   }
